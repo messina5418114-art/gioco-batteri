@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Immune Defense: Battaglia nel Sangue</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a0505;
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 {
+            color: #ff4d4d;
+            margin-bottom: 10px;
+            text-shadow: 0 0 10px rgba(255, 77, 77, 0.5);
+        }
+
+        #game-container {
+            display: flex;
+            gap: 20px;
+            background-color: #2b0b0b;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.7);
+        }
+
+        #ui-panel {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            width: 220px;
+            background: #3a1010;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #5a1818;
+        }
+
+        .stat {
+            font-size: 18px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        #punti-vita { color: #ff6b6b; }
+        #punti-atp { color: #ffd166; }
+        #ondata-info { color: #06d6a0; }
+
+        .shop-btn {
+            background-color: #4a1515;
+            color: white;
+            border: 2px solid #ff4d4d;
+            padding: 12px;
+            margin: 8px 0;
+            cursor: pointer;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: all 0.2s;
+            text-align: left;
+        }
+
+        .shop-btn:hover:not(:disabled) {
+            background-color: #ff4d4d;
+            color: black;
+            box-shadow: 0 0 10px rgba(255,77,77,0.5);
+        }
+
+        .shop-btn:disabled {
+            border-color: #555;
+            color: #777;
+            cursor: not-allowed;
+        }
+
+        .shop-btn.selected {
+            background-color: #06d6a0;
+            color: black;
+            border-color: #fff;
+        }
+
+        canvas {
+            background-color: #330808;
+            border-radius: 8px;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
+            cursor: crosshair;
+        }
+
+        #game-over {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 40px;
+            border-radius: 10px;
+            border: 3px solid #ff4d4d;
+            text-align: center;
+        }
+
+        #game-over button {
+            background: #ff4d4d;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 18px;
+            cursor: pointer;
+            border-radius: 5px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Immune Defense: White Blood Cell TD</h1>
+    
+    <div id="game-container">
+        <!-- Area di Gioco -->
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+        <!-- Pannello di Controllo / Shop -->
+        <div id="ui-panel">
+            <div>
+                <div class="stat" id="punti-vita">Vita Corpo: 20</div>
+                <div class="stat" id="punti-atp">ATP (Energia): 100</div>
+                <div class="stat" id="ondata-info">Ondata: 1</div>
+            </div>
+
+            <div>
+                <h3>Recluta Difese:</h3>
+                <button class="shop-btn" id="btn-linfocita" onclick="selectTower('linfocita')">
+                    Linfocita T (Costo: 40)<br>
+                    <span style="font-size:11px; font-weight:normal; color:#ddd;">Rapido, danno leggero</span>
+                </button>
+                <button class="shop-btn" id="btn-macrofago" onclick="selectTower('macrofago')">
+                    Macrofago (Costo: 80)<br>
+                    <span style="font-size:11px; font-weight:normal; color:#ddd;">Lento, danno ad area</span>
+                </button>
+            </div>
+
+            <div style="font-size: 12px; color: #aaa; line-height: 1.4;">
+                <strong>Istruzioni:</strong> Seleziona una cellula qui sopra e clicca sul terreno scuro per posizionarla. Non puoi metterle sulla strada rossa!
+            </div>
+        </div>
+    </div>
+
+    <!-- Schermata Game Over -->
+    <div id="game-over" id="gameOverScreen">
+        <h2 style="color: #ff4d4d; font-size: 36px; margin: 0;">Infezione Generalizzata!</h2>
+        <p>I batteri hanno superato le tue difese immunitarie.</p>
+        <button onclick="location.reload()">Riprova</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Stato del Gioco
+        let vita = 20;
+        let atp = 100;
+        let ondata = 1;
+        let gameOver = false;
+        let selectedTowerType = null;
+
+        // Liste di entità
+        const towers = [];
+        const enemies = [];
+        const projectiles = [];
+
+        // Definizione della "Strada" (Vaso Sanguigno) - Coordinate dei nodi (waypoint)
+        const path = [
+            {x: -20, y: 100},
+            {x: 250, y: 100},
+            {x: 250, y: 400},
+            {x: 550, y: 400},
+            {x: 550, y: 200},
+            {x: 820, y: 200}
+        ];
+        const pathWidth = 50;
+
+        // Tipi di Torrette (Globuli Bianchi)
+        const towerTypes = {
+            linfocita: { cost: 40, range: 100, fireRate: 30, color: '#e6e6fa', name: 'Linfocita', dmg: 10, splash: false },
+            macrofago: { cost: 80, range: 130, fireRate: 70, color: '#00bfff', name: 'Macrofago', dmg: 35, splash: true }
+        };
+
+        // Funzione per selezionare la torretta dallo shop
+        function selectTower(type) {
+            if (atp >= towerTypes[type].cost) {
+                selectedTowerType = type;
+                document.querySelectorAll('.shop-btn').forEach(b => b.classList.remove('selected'));
+                document.getElementById(`btn-${type}`).classList.add('selected');
+            }
+        }
+
+        // Controllo distanza tra due punti
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+
+        // Verifica se un punto è troppo vicino al sentiero
+        function isPointOnPath(x, y) {
+            for (let i = 0; i < path.length - 1; i++) {
+                let p1 = path[i];
+                let p2 = path[i+1];
+                
+                // Calcolo distanza punto-segmento semplificato
+                let l2 = distance(p1.x, p1.y, p2.x, p2.y) ** 2;
+                if (l2 === 0) continue;
+                let t = ((x - p1.x) * (p2.x - p1.x) + (y - p1.y) * (p2.y - p1.y)) / l2;
+                t = Math.max(0, Math.min(1, t));
+                let distObj = distance(x, y, p1.x + t * (p2.x - p1.x), p1.y + t * (p2.y - p1.y));
+                
+                if (distObj < pathWidth / 2 + 15) return true;
+            }
+            return false;
+        }
+
+        // Posizionamento Torrette al Click
+        canvas.addEventListener('click', (e) => {
+            if (!selectedTowerType || gameOver) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // Controllo che non sia sulla strada
+            if (isPointOnPath(x, y)) {
+                alert("Non puoi posizionare un globulo bianco dentro il flusso principale della strada!");
+                return;
+            }
+
+            // Controllo sovrapposizione altre torrette
+            for (let t of towers) {
+                if (distance(x, y, t.x, t.y) < 25) return;
+            }
+
+            const typeData = towerTypes[selectedTowerType];
+            if (atp >= typeData.cost) {
+                atp -= typeData.cost;
+                towers.push({
+                    x, y,
+                    ...typeData,
+                    cooldown: 0
+                });
+                
+                // Resetta selezione
+                selectedTowerType = null;
+                document.querySelectorAll('.shop-btn').forEach(b => b.classList.remove('selected'));
+                aggiornaUI();
+            }
+        });
+
+        // Aggiornamento dei testi a schermo
+        function aggiornaUI() {
+            document.getElementById('punti-vita').innerText = `Vita Corpo: ${vita}`;
+            document.getElementById('punti-atp').innerText = `ATP (Energia): ${atp}`;
+            document.getElementById('ondata-info').innerText = `Ondata: ${ondata}`;
+            
+            document.getElementById('btn-linfocita').disabled = atp < towerTypes.linfocita.cost;
+            document.getElementById('btn-macrofago').disabled = atp < towerTypes.macrofago.cost;
+        }
+
+        // Generatore di Ondate di Batteri
+        let enemySpawnCounter = 0;
+        let enemiesToSpawn = [];
+        
+        function generaOndata() {
+            let quantita = 5 + ondata * 3;
+            let hpBase = 30 + ondata * 15;
+            let velocita = 1 + Math.min(ondata * 0.1, 1.5);
+
+            for (let i = 0; i < quantita; i++) {
+                enemiesToSpawn.push({
+                    x: path[0].x - (i * 40), // Spaziati l'uno dall'altro
+                    y: path[0].y,
+                    hp: hpBase,
+                    maxHp: hpBase,
+                    speed: velocita,
+                    reward: 10 + ondata,
+                    nodeIndex: 0
+                });
+            }
+        }
+
+        // DISEGNO: Sfondo e Vaso Sanguigno
+        function disegnaMappa() {
+            ctx.fillStyle = "#330808";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Disegna il percorso del sangue
+            ctx.strokeStyle = "#801010";
+            ctx.lineWidth = pathWidth;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.beginPath();
+            ctx.moveTo(path[0].x, path[0].y);
+            for (let i = 1; i < path.length; i++) {
+                ctx.lineTo(path[i].x, path[i].y);
+            }
+            ctx.stroke();
+
+            // Effetto interno vaso (più chiaro al centro)
+            ctx.strokeStyle = "#a31818";
+            ctx.lineWidth = pathWidth - 10;
+            ctx.stroke();
+        }
+
+        // LOOP PRINCIPALE DI GIOCO
+        function update() {
+            if (gameOver) return;
+
+            // 1. Gestione Ondate
+            if (enemies.length === 0 && enemiesToSpawn.length === 0) {
+                ondata++;
+                generaOndata();
+                aggiornaUI();
+            }
+
+            if (enemiesToSpawn.length > 0) {
+                enemySpawnCounter++;
+                if (enemySpawnCounter > 30) { // Tempo tra uno spawn e l'altro
+                    enemies.push(enemiesToSpawn.shift());
+                    enemySpawnCounter = 0;
+                }
+            }
+
+            // 2. Muovi Nemici (Batteri)
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let e = enemies[i];
+                let targetNode = path[e.nodeIndex + 1];
+
+                // Muovi verso il prossimo nodo
+                let angle = Math.atan2(targetNode.y - e.y, targetNode.x - e.x);
+                e.x += Math.cos(angle) * e.speed;
+                e.y += Math.sin(angle) * e.speed;
+
+                // Controllo se ha raggiunto il nodo
+                if (distance(e.x, e.y, targetNode.x, targetNode.y) < e.speed) {
+                    e.nodeIndex++;
+                    // Se ha raggiunto la fine del percorso
+                    if (e.nodeIndex >= path.length - 1) {
+                        vita--;
+                        enemies.splice(i, 1);
+                        aggiornaUI();
+                        if (vita <= 0) {
+                            gameOver = true;
+                            document.getElementById('game-over').style.display = 'block';
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            // 3. Gestione Torrette (Globuli Bianchi)
+            towers.forEach(t => {
+                if (t.cooldown > 0) t.cooldown--;
+
+                // Cerca bersaglio nel raggio d'azione
+                let target = null;
+                for (let e of enemies) {
+                    if (distance(t.x, t.y, e.x, e.y) <= t.range) {
+                        target = e; // Prende il primo nemico a tiro
+                        break;
+                    }
+                }
+
+                // Spara!
+                if (target && t.cooldown === 0) {
+                    projectiles.push({
+                        x: t.x, y: t.y,
+                        target: target,
+                        speed: 7,
+                        dmg: t.dmg,
+                        splash: t.splash,
+                        color: t.color
+                    });
+                    t.cooldown = t.fireRate;
+                }
+            });
+
+            // 4. Gestione Proiettili (Anticorpi / Enzimi)
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                let p = projectiles[i];
+                
+                // Se il bersaglio è morto, prova a inseguirlo comunque o si dissolve
+                let angle = Math.atan2(p.target.y - p.y, p.target.x - p.x);
+                p.x += Math.cos(angle) * p.speed;
+                p.y += Math.sin(angle) * p.speed;
+
+                // Collisione con il bersaglio
+                if (distance(p.x, p.y, p.target.x, p.target.y) < 10) {
+                    if (p.splash) {
+                        // Danno ad area del Macrofago
+                        enemies.forEach(e => {
+                            if (distance(p.x, p.y, e.x, e.y) < 60) {
+                                e.hp -= p.dmg;
+                            }
+                        });
+                    } else {
+                        // Danno singolo del Linfocita
+                        p.target.hp -= p.dmg;
+                    }
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+            }
+
+            // 5. Rimuovi batteri morti e assegna ATP
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                if (enemies[i].hp <= 0) {
+                    atp += enemies[i].reward;
+                    enemies.splice(i, 1);
+                    aggiornaUI();
+                }
+            }
+
+            // RENDERING COMPONENTI
+            disegnaMappa();
+
+            // Disegna Globuli Bianchi (Torrette)
+            towers.forEach(t => {
+                ctx.fillStyle = t.color;
+                ctx.beginPath();
+                ctx.arc(t.x, t.y, 16, 0, Math.PI * 2);
+                ctx.fill();
+                // Nucleo della cellula
+                ctx.fillStyle = '#4b0082';
+                ctx.beginPath();
+                ctx.arc(t.x - 2, t.y - 2, 6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Disegna Batteri (Nemici)
+            enemies.forEach(e => {
+                // Corpo del batterio (capsula verde/gialla)
+                ctx.fillStyle = '#32cd32';
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, 12, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Flagelli (codine del batterio)
+                ctx.strokeStyle = '#228b22';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(e.x - 12, e.y);
+                ctx.quadraticCurveTo(e.x - 20, e.y - 5, e.x - 25, e.y);
+                ctx.stroke();
+
+                // Barra della Vita
+                let barWidth = 24;
+                let hpPercent = e.hp / e.maxHp;
+                ctx.fillStyle = '#555';
+                ctx.fillRect(e.x - 12, e.y - 20, barWidth, 4);
+                ctx.fillStyle = '#ff3333';
+                ctx.fillRect(e.x - 12, e.y - 20, barWidth * hpPercent, 4);
+            });
+
+            // Disegna Proiettili (Anticorpi)
+            projectiles.forEach(p => {
+                ctx.fillStyle = '#fff';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0; // Reset effetto luce
+            });
+
+            requestAnimationFrame(update);
+        }
+
+        // Avvio iniziale del gioco
+        generaOndata();
+        aggiornaUI();
+        update();
+    </script>
+</body>
+</html>
